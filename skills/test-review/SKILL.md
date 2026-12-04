@@ -48,6 +48,8 @@ expect(formatName(u)).toBe(`${u.first} ${u.last}`);
 
 **f. Assertion that may never run** — an `expect` inside a callback, `.then`, `catch`, loop, or `if` that can be skipped, with no assertion count, `expect.assertions(n)`, or reached-flag guaranteeing it fired. A test that silently runs zero assertions is tautologically green.
 
+**g. A guard test that passes without the guard** — a test for a refusal (an auth check, a validation, a permission gate) that asserts only that the request failed, where the fixture would fail for some other reason: a missing field, a wrong id, an unrelated validation. Delete the guard and the test stays green. The fix asserts the specific refusal — its code, status or error type — and sets up a request that would succeed *but for* the guard. Prove it: remove the guard in a scratch copy and run the test. Where the change's description already records that evidence ("remove X → test Y fails"), say so and move on.
+
 Recognise these across matcher styles and frameworks: `toBe`/`toEqual`/`toMatchObject`, `assert.equal`, chai `expect().to.equal`.
 
 **The bar.** Confirm the assertion's truth does not depend on the behavior under test. If you can name a plausible implementation bug the assertion *would* catch, it is not tautological — leave it.

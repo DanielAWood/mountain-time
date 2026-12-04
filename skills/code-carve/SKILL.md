@@ -38,13 +38,14 @@ One entry per line, naming what to invoke:
 - skill: error-path-review
 - skill: comment-slayer --kill-only
 - skill: trust-boundary-review
+- skill: blast-radius-review
 ```
 
 `skill:` and `agent:` name something installed in the harness, and are the normal form — the defaults above are all installed skills a dispatched reviewer can invoke by name. `file:` is a path to an instruction file the reviewer reads and follows exactly; reach for it only where an entry genuinely cannot be invoked that way — a review that exists solely as a prompt file, or one the harness withholds from a subagent. Trailing arguments pass through to the entry.
 
-With no roster file, run those six defaults. Check each entry resolves; if one doesn't, say so and carry on with the rest — never silently substitute another.
+With no roster file, run those seven defaults. Check each entry resolves; if one doesn't, say so and carry on with the rest — never silently substitute another.
 
-**A roster file replaces the defaults; it does not extend them.** The first file that exists is the whole roster, so a project or personal roster written before a default was added silently drops it, and the pass goes on looking complete. Before running, diff the resolved roster against the six defaults above and **name every default it omits** — say which question therefore goes unasked this round, and that adding a line to the resolved roster file is what fixes it.
+**A roster file replaces the defaults; it does not extend them.** The first file that exists is the whole roster, so a project or personal roster written before a default was added silently drops it, and the pass goes on looking complete. Before running, diff the resolved roster against the seven defaults above and **name every default it omits** — say which question therefore goes unasked this round, and that adding a line to the resolved roster file is what fixes it.
 
 Worth adding, where the project has one: a correctness and bug review. This pass does not ask whether the code computes the right answer.
 
@@ -57,6 +58,8 @@ Its remedies are the exception to this pass's behavior-preserving framing: they 
 It is also the entry that verifies least. The other reviewers each own a tool their standards push them toward — `test-review` runs the suite, `type-precision-review` compiles its proposed constructs, `comment-slayer` runs the linter, `code-structure-review` measures file size — and nothing in "what does this failure tell the caller" reaches for any of them, so its findings tend to arrive argued rather than demonstrated. **Ask it for the failure, not a reading of the code**: the input that produces the error, the message a caller actually receives, and for a message standing in for several causes, the two inputs that produce the same text. An error path is cheap to execute, and a claim about what a caller sees is settled by seeing it. Where it could not run the path, it should say so and the finding stays PLAUSIBLE.
 
 `trust-boundary-review` is among the defaults because the other reviewers read a client-visible field as a name and a type. None of them asks what each of its values lets a caller tell apart, whether untrusted input gains authority, or whether this caller may act on this object. Passing a structural review says nothing about those questions, and it can only tell that code defeats a decision if it has read that decision, which is what item 11 below is for. Many of its remedies change the wire and carry the `behavior-affecting` label.
+
+`blast-radius-review` is among the defaults because every other reviewer reads the change and the code it touches, and the callers that break on merge are the ones it did not touch. `trust-boundary-review` asks whether a new gate lets the wrong caller in; nothing else asks whether it now refuses the right ones. Its findings are only as good as its caller resolution — a hit counted before its real target is resolved is a false positive, and it reports those separately as `PLAUSIBLE (unresolved)` rather than as affected callers.
 
 `test-review` belongs in this pass, not in `code-polish`, because changing an assertion changes what the suite catches. That is a functional change to the tests, however cosmetic the edit looks.
 
@@ -79,6 +82,8 @@ Each reviewer gets:
 9. One sentence covering everything it hands back beyond findings: **if a remedy changes what a caller observes, label it `behavior-affecting` and say what a caller sees differently; if you are handing a doubt to another reviewer, say which reviewer and give the evidence.** An unlabelled finding is read as behavior-preserving, so silence here is a claim.
 10. A request to say, for each finding, **whether the defect is at the one site named or at every site stating the same rule** — and where it is the latter, to name all of them. A reviewer that finds a guard missing from one call site has usually found how the guard was propagated, and that is a different finding with a different remedy. Reviewers are generally willing to look once asked; unasked, they report the site they were reading.
 11. The decisions that bind the change: the issue or PR description, the ADR or decision-record directory, and any decisions made earlier in this session, each with its reason. Hand over paths where they exist and the text where they do not. Where none exist, say so. A reviewer cannot find that code defeats a decision it was never shown.
+12. The instruction that **a factual claim in the description is a claim to verify, not context to trust**. "Only one caller", "this path is unreachable", "the sibling already does this", "the parent change has merged": where a finding — or the absence of one — rests on such a claim, check it in the code and cite where, or put it on the reviewer's **Not verified** list. A reviewer handed the description reads it as settled unless told otherwise.
+13. A request to return a **Not verified** list: every check it meant to make and could not — a read that failed, a search hit it did not resolve, a claim it took on trust, a location it could not search. It is not the same as *considered and left alone*, which records judgements; this records gaps. An empty list is written as "Not verified: nothing".
 
 ## Collate
 
@@ -108,13 +113,25 @@ Re-raise on the same terms a waiver justified by *an earlier round settled this 
 
 What is *not* re-raised is a waiver that asserts no checkable claim at all — *this is fine, I looked*, *it reads clearly to me*. List those, one line each, with three of the four fields a decided finding carries: the `path:line`, what was considered (in place of what it asserted), and the one-line reason. A one-liner naming only an area — "considered the export narrowing and left it" — is the same defect this pass is here to stop, committed by the report rather than by a reviewer.
 
-Rank the collated report: CONFIRMED trust-boundary findings, then structural regressions, then missed simplifications, then spaghetti and branching growth, then boundary, ownership and type-precision problems, then file size, then legibility. Rank a merged finding by its highest band and name the others it spans. Prefer a small number of high-conviction findings over a long list of nits.
+Rank the collated report: CONFIRMED trust-boundary findings and CONFIRMED blast-radius outages, then structural regressions, then missed simplifications, then spaghetti and branching growth, then boundary, ownership and type-precision problems, then file size, then legibility. Rank a merged finding by its highest band and name the others it spans. Prefer a small number of high-conviction findings over a long list of nits.
 
 Carry each reviewer's verdict through to the report rather than flattening it — they route differently. CONFIRMED findings carry a remedy ready to decide on. PLAUSIBLE ones do not, and go to **Design It Twice**.
 
 A reviewer may qualify a PLAUSIBLE verdict to say its open question is not a design question — `PLAUSIBLE (unreached)`, where the defect is real for an input the types admit but no producer is known to emit. Do not send those to Design It Twice: no amount of interface design answers "does a producer exist". Route them to whoever owns the producer as a question with the input attached. Generating three designs for a case that may never occur is how a pass spends its credibility.
 
-`PLAUSIBLE (intent)` is the other such form: whether it is a defect at all depends on a decision nobody has written down. Do not send it to Design It Twice. Put the question to whoever owns that decision, with the two callers the reviewer named.
+`PLAUSIBLE (intent)` is another such form: whether it is a defect at all depends on a decision nobody has written down. Do not send it to Design It Twice. Put the question to whoever owns that decision, with the two callers the reviewer named.
+
+`PLAUSIBLE (unresolved)` is the third: a call site whose real target the reviewer could not resolve. Route it to whoever owns that caller, with the line the reviewer read. It is not an affected caller until someone resolves it.
+
+## Not Verified
+
+End the report with one **Not verified** list, merged from every reviewer's, each entry naming the reviewer and the check it could not make. Then one line of certainty for the run:
+
+- **verified** — every reviewer returned an empty list, and every claim from the description that a finding rests on was checked.
+- **mostly verified** — at least one entry: a search hit left unresolved, a claim taken from the description, behavior on the base branch inferred rather than read. The invoker reads the list before acting on the report.
+- **read-only** — a reviewer could not read the code or the base revision at all, or reviewed a state other than the current worktree. The report is a summary, not a review; re-run it.
+
+Take the lowest that applies. Write "Not verified: nothing" when the list is empty — that line, at **verified**, is what an invoker deciding alone is looking for.
 
 ## Design It Twice
 
@@ -161,6 +178,9 @@ Do not approve merely because behavior seems correct. The bar is:
 - no client-visible value that defeats a decision about what a caller may learn
 - no untrusted input given the authority of the instructions around it
 - no object, field or tenant reachable without the check its siblings have
+- no check that is present but gates the wrong permission, resource or entity type
+- no existing caller refused, crashing or misparsing on merge, or between deploys, without a compatible step
+- no runtime dependency on code the base branch does not have
 
 No bar item is ever cleared by silence. Where this run did not clear one outright, report it as one of two things, because an invoker acts on them oppositely:
 
