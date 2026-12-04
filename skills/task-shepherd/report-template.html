@@ -206,6 +206,19 @@ function chainsSection() {
           f.invariant ? el("div", { class: "label" }, `invariant: ${f.invariant}`) : "")))),
         el("td", {}, c.some(f => f.escalated) ? "yes" : (c.length >= CHAIN_LIMIT ? el("span", { class: "rejected" }, "no") : "—")))))));
 }
+function remedyCheckChildren(rc) {
+  if (!rc) return [];
+  const pins = (rc.pins || []).map(p =>
+    `${p.test} pins ${p.line}: ${p.mutation} → ${p.failed ? "failed" : "still passed"}`);
+  const arms = (rc.guards || []).flatMap(g => (g.arms || []).map(a => `${g.site} ${a.arm}: ${a.reachedBy}`));
+  return [
+    el("div", { class: "label" }, "Remedy checks"),
+    el("ul", {},
+      el("li", {}, pins.length ? "Test pins" : "Test pins: none added", pins.length ? el("ul", {}, pins.map(t => el("li", {}, t))) : ""),
+      el("li", {}, arms.length ? "Guard arms" : "Guard arms: none added", arms.length ? el("ul", {}, arms.map(t => el("li", {}, t))) : ""),
+      rc.remedyHome ? el("li", {}, `Remedy lives at ${rc.remedyHome}`) : ""),
+  ];
+}
 function findingsTable() {
   if (!findings.length) return section("Findings", empty("No findings recorded."));
   const filters = { decision: "", decidedBy: "", escalated: "", kind: "" };
@@ -230,6 +243,7 @@ function findingsTable() {
     f.severity ? el("div", { class: "label" }, `Severity: ${f.severity}`) : "",
     f.defectScope ? el("div", { class: "label" },
       `Defect scope: ${f.defectScope}${f.sweptSites ? ` — swept ${f.sweptSites}` : ""}`) : "",
+    ...remedyCheckChildren(f.remedyChecks),
   ];
 
   function render() {
