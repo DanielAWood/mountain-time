@@ -28,7 +28,12 @@ The session directory and when to write are in **Session record** in `SKILL.md`;
           "decision": "accepted | rejected | modified | deferred", "decidedBy": "user | shepherd",
           "defectScope": "instance | class | class-declined | null", "sweptSites": null,
           "reason": "", "escalated": false, "reraiseOf": null, "causedBy": null,
-          "failingTest": null, "invariant": null, "revisit": false }
+          "failingTest": null, "invariant": null,
+          "remedyChecks": {
+            "pins": [ { "test": "", "line": "<path:line>", "mutation": "", "failed": true } ],
+            "guards": [ { "site": "<path:line>", "arms": [ { "arm": "", "reachedBy": "<input, or why none>" } ] } ],
+            "remedyHome": null },
+          "revisit": false }
       ] }
   ],
   "stopReason": "clean | thrash | disproportionate | user-requested | cap",
@@ -65,6 +70,7 @@ The session directory and when to write are in **Session record** in `SKILL.md`;
 - `reraiseOf` is the `id` of an earlier finding this one repeats or reverses; set it whenever you spot one, since it is how thrash shows up in the record. Point it at a **finding** id. When the thing this finding follows from was a question rather than a finding, leave it `null` and name the question in `reason` instead — a link to the nearest-looking finding makes the chain unreconstructable, which is worse than no link.
 - `causedBy` is the `id` of the accepted finding whose remediation introduced this finding's defect. It is a different link from `reraiseOf`: a re-raise repeats or reverses an earlier claim, while `causedBy` says the earlier *fix* wrote the bug. A real-bug reversal sets both. Following `causedBy` back gives the fix-of-fix chain that **Fix-of-fix chains** in `SKILL.md` counts, so set it on every finding the Impl agent traces to an earlier remediation, and only then. A guess breaks the chain the same way a wrong `reraiseOf` does.
 - `failingTest` and `invariant` are set on every accepted correctness fix, from the Impl agent's report. `failingTest` names the test that failed on the pre-fix code. `invariant` is one sentence saying what must always hold. Both are `null` for any finding that isn't a correctness fix. If no failing-first test could be written, leave `failingTest` `null`, give the cause in `reason`, and treat it as the escalation `SKILL.md` describes.
+- `remedyChecks` holds the Impl agent's remedy checks for an accepted or modified finding remediated in a code-quality round, recorded once every check passes; it is `null` for any other finding. `pins` has one entry per test added or changed, with the line it pins, the mutation tried and whether the test failed — every entry you record says `true`, because one that didn't went back to the Impl agent. `guards` has one entry per narrowing or guard added, with each arm and the input that reaches it, or why none can. `remedyHome` is set on a `class` finding: the one `path:line` where the remedy now lives, next to the sites in `sweptSites`. Either array may be empty when the remedy added no test or no guard; record it empty rather than leaving the field out, so the record says the check had nothing to cover.
 - `defectScope` records the **Class findings** call: `instance`, `class` (swept — list the sites in `sweptSites`), or `class-declined` (a class narrowed to one site on purpose, with the reason in `reason`). It is `null` for a finding that was not accepted. A `class-declined` entry is passed to later reviewers like any other decided finding, so the narrowing is visible rather than re-raised.
 - `revisit` marks a rejected or deferred finding worth coming back to.
 

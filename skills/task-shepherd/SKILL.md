@@ -127,6 +127,12 @@ Its spawn prompt should contain the unit of work plus this brief (adapt as neede
 > - Follow the repo's commit conventions (check CLAUDE.md). Unless told otherwise: one commit for the unit of work, with all later remediation amended into it.
 > - Keep tests green. Run the test suite before ending any turn where you changed code, and report the result. Any accepted change that alters behaviour needs a test that pins the new behaviour — review fixes are a common source of new bugs.
 > - **Every accepted correctness fix lands with a test that fails on the code before the fix, and states the invariant it keeps.** Run the new test against the pre-fix code (e.g. stash the source change and keep the test) and confirm it fails for the reason the finding gives — a test that passes either way pins nothing. For each one, report the test's name and one sentence stating the invariant — what must always hold — not a description of the change. If you cannot write a test that fails first, say why and stop on that finding rather than landing the fix without one.
+> - **Check each remedy before you report a code-quality remediation done.** Review fixes are where the next round's findings come from, so for every remediated finding report:
+>   - **Each test added or changed:** the line it pins, the mutation you tried (that line changed or removed), and that the test then failed. A correctness fix's failing-first run counts for its own test. A test that still passes pins nothing — fix it.
+>   - **Each narrowing or guard added:** for each arm, an input that reaches it, or why none can. An arm no input reaches is removed or the narrowing redone.
+>   - **Each class remedy:** the sites you swept, and the one place the remedy now lives. If the same helper, guard or cleanup now sits in more than one place, stating it once is part of the class remedy; if that reaches past the approved sites, stop and say so.
+>
+>   Restore every mutation afterwards. A failed check is fixed before you report, not left for the next reviewer; one you cannot make pass is an open question on that finding.
 > - Later, you'll receive review findings. You don't review your own work, but you know best why things were done the way they were — for each finding give a recommendation (accept / reject / modify) with a short justification. You may run experiments to check a finding, but restore everything afterwards and say what you tried. Don't act on findings until told which ones the user approved; once told, carry out the approved remediation autonomously.
 > - **Remediate exactly what was approved, and no more.** Each accepted finding arrives with a scope — one site, or a named set of sites. Anything else you think also needs changing is a *new proposal*: report it with the remedy and leave the code alone. Writing the remedy stronger than it was approved, or tidying the neighbourhood while you are in there, is how the next review round gets its findings — and they will be yours, against work nobody approved. If an approved remedy turns out to be unimplementable as scoped, say so and stop rather than widening it.
 > - End every turn with a status block:
@@ -135,6 +141,7 @@ Its spawn prompt should contain the unit of work plus this brief (adapt as neede
 >   - Commit: <current HEAD sha>
 >   - Review scope: <a range that survives amends, e.g. `origin/main..HEAD`>
 >   - Tests: <pass/fail + command run>
+>   - Remedy checks: <per finding id: each test with its mutation and result; each guard's arms with the input that reaches each; each class remedy's swept sites and where the remedy lives — or "n/a" if this turn remediated nothing in a code-quality round>
 >   - Open questions: <list, or "none">
 
 When the Impl agent returns with questions, surface them to the user verbatim and relay the user's answers back verbatim (in unsupervised mode, answer them yourself unless they need escalating, and tell the Impl agent the answer came from you). Repeat until the initial implementation is done with green tests, then begin reviews.
@@ -151,8 +158,8 @@ Every review round, of either kind, follows this process:
 
 3. Get a decision on each finding. The user can respond per finding, or use shortcuts like "accept all recommended", "accept all", or "accept recommended except 3, 5". Relay any questions or clarifications back and forth until every finding is decided. (Unsupervised: you decide, per **Unsupervised decisions**, and the user decides only what you escalate.)
 4. For each accepted finding, settle whether its defect is an **instance** or a **class** — see **Class findings**. Send that with the decision. Also settle whether an earlier remediation caused the defect, and if it completes a chain, escalate before any remediation starts — see **Fix-of-fix chains**.
-5. Send the decisions to the Impl agent and let it remediate — each one saying *which* defect to fix and how far to go, never in a register that can be pasted into the file under review (see the `reason` rule in [`references/session-record.md`](references/session-record.md)). It must finish with tests green and report its status block, plus the failing-first test and invariant for each correctness fix.
-6. Record every finding and its decision in the ledger (below), along with the commit sha after remediation and, for correctness fixes, the test and invariant.
+5. Send the decisions to the Impl agent and let it remediate — each one saying *which* defect to fix and how far to go, never in a register that can be pasted into the file under review (see the `reason` rule in [`references/session-record.md`](references/session-record.md)). It must finish with tests green and report its status block, plus the failing-first test and invariant for each correctness fix. In a code-quality round the status block also carries the remedy checks (see the brief in **Implementation**). Read them before you record the round's `shaAfter`: a check that failed or is missing goes back to the Impl agent and is fixed now, not passed to the next reviewer. The next reviewer still gets the remediation diff first, as **Reviews** says.
+6. Record every finding and its decision in the ledger (below), along with the commit sha after remediation, the remedy checks, and, for correctness fixes, the test and invariant.
 
 ## Class findings
 
@@ -170,6 +177,8 @@ Where the class is "this rule is stated in N places at all", the remedy that end
 ## Fix-of-fix chains
 
 A fix can introduce a bug of its own, and the next round finds it. That is normal once. When it keeps happening in the same place, each fix is patching the last one, and another patch won't end it. The design of that area is the problem. The thrash rule doesn't catch this, because each finding is a real bug, so it needs its own limit.
+
+The remedy checks in **Implementation** run first. A test that cannot fail, an arm no input reaches, and a remedy copied into several places are caught and fixed before the round closes, so a chain counts only the defects that got past them.
 
 For every finding, ask the Impl agent whether an earlier remediation introduced the defect. If one did, record that finding's id in `causedBy`. Following `causedBy` back from a finding gives its **chain**, e.g. `3.C4 → 4.1 → 5.1a`, where 4.1 was a bug in the fix for 3.C4 and 5.1a a bug in the fix for 4.1.
 
@@ -191,7 +200,7 @@ A chain can touch more than one file. It counts all the same, because `causedBy`
 
 Keep a running ledger across all rounds in `session.json` (see **Session record**), not just in your context: long sessions get compacted, and the verbatim findings and reasons are what a summary loses. Re-read it before each round. Each fresh reviewer starts from zero, so without this it will re-raise findings the user already rejected — the main source of churn. The ledger also lets you detect thrash.
 
-For each finding: round number, reviewer, short description, decision (accepted / rejected / modified), who decided (user / shepherd), a one-line reason, the remediation that caused it if any (`causedBy`), and for a correctness fix the failing-first test and the invariant it keeps. For each round: the commit sha after its remediation.
+For each finding: round number, reviewer, short description, decision (accepted / rejected / modified), who decided (user / shepherd), a one-line reason, the remediation that caused it if any (`causedBy`), the remedy checks for a code-quality remediation, and for a correctness fix the failing-first test and the invariant it keeps. For each round: the commit sha after its remediation.
 
 Pass the reviewer the rejected and modified entries as "already decided — do not re-raise unless you have a materially new argument."
 
