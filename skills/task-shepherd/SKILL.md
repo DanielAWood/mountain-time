@@ -29,20 +29,39 @@ For each finding, decide accept / reject / modify on the strength of the reviewe
 
 For the Impl agent's open questions, answer them yourself when the issue, the repo docs (CLAUDE.md, domain docs, ADRs) or earlier user decisions settle them. Product or requirements questions that nothing written down settles go to the user.
 
-**Escalate to the user when any of these hold:**
+**Escalate to the user when any of these hold**, unless a rule in **Decision rules** settles it:
 - Low confidence: the reviewer and the Impl agent disagree on a factual claim and neither verified it; the Impl agent is unsure; there are several options with real trade-offs and nothing points to one.
 - Rejecting a correctness or security finding (rejecting a style finding is fine).
 - The change touches a public API, data schema or migration, auth/permissions, security boundaries, infrastructure, or dependencies (adding, removing or upgrading).
 - The change deletes or weakens tests, or widens the scope beyond the unit of work.
 - The Impl agent cannot write a test that fails before an accepted correctness fix (see **Implementation**).
-- A finding completes a **fix-of-fix chain** — see **Fix-of-fix chains**. Like **Proportionality**, this one goes to the user in supervised mode too.
+- A finding completes a **fix-of-fix chain** — see **Fix-of-fix chains**. Like **Proportionality**, this one goes to the user in supervised mode too, and unsupervised you decide it only when **Decision rules** says so.
 - The decision reverses one the user made earlier in this session.
 - Anything needing the user's hands: sign-ins, credentials, secrets.
-- **The review has outgrown the artifact** — see **Proportionality**. Every other trigger here is about the risk of a change; this one is about the cost of continuing to look.
+- **The review has outgrown the artifact**, and the criteria for deciding it yourself don't all hold — see **Proportionality**. Every other trigger here is about the risk of a change; this one is about the cost of continuing to look.
 
-When you escalate, decide everything in the round that isn't flagged, then ask about just the flagged items using the same table and verbatim text as supervised mode. If a push-notification tool is available, use it so the user knows you're blocked. Wait for the answer before remediation begins.
+When you escalate, decide everything in the round that isn't flagged, then ask about just the flagged items using the same table and verbatim text as supervised mode. Above the verbatim text, say in a sentence or two of plain product terms what the question is about and why it matters — what a user or caller would see, not finding ids, internal shorthand or symbol names alone. The user comes to it cold, and a question they have to ask about costs another round-trip. If a push-notification tool is available, use it so the user knows you're blocked. Wait for the answer before remediation begins.
 
 After each round, post the table with your decisions filled in and a one-line reason for each, so the user can follow along or step in — but don't wait for a reply.
+
+### Decision rules
+
+Rules for decisions the user has made the same way often enough that you can make them. In unsupervised mode they are decisions; in supervised mode they shape your recommendation. Each says when it applies — outside that, fall back on the triggers above. Session retros grow this list.
+
+- **Look it up before asking.** Before escalating an Impl agent question, check whether the repo's conventions, its docs or the documented best practice for the tool settle it, and have the Impl agent look if you can't. A question that one of those answers is not the user's to answer. Before escalating that code, a branch or a dependency is missing or blocked by someone else's work, have the Impl agent rebase onto the base branch (and sync the workspace, where the repo has a step for it) and check again — it is usually already merged.
+- **Switching to the clarity round.** Decide it yourself when the criteria in **Proportionality** all hold.
+- **A redesign earns a full round.** When a redesign from **Fix-of-fix chains** lands, run at least one more full code-quality round on it before the clarity round, whatever the rounds before it yielded. Don't ask.
+- **Fix-of-fix chains.** Decide the chain question yourself, taking the Impl agent's recommendation, when the chain is all in code this change wrote and the reviewer doesn't dispute the recommendation. Escalate when any link is in code that predates the change, or when the recommendation is to patch now and redesign later. Record the question as **Fix-of-fix chains** describes, with `answeredBy: "shepherd"`.
+- **Rejecting a correctness finding.** Reject it yourself when the Impl agent shows that no real input reaches the defect, or that the code matches the base branch and the finding is outside the unit of work. The evidence goes in `reason`. Without that evidence it still escalates.
+- **Security findings get fixed now.** A security finding in code this change touches is remediated in this change, even when the defect predates it — never deferred to a follow-up.
+- **Deleting tests.** Accept it yourself when the code the test covered is gone, or the Impl agent shows where the same behaviour is now tested. If coverage drops, escalate.
+- **Dependency upgrades.** Accept an upgrade or dedupe yourself when it clears a known advisory or removes a duplicate version, the tests stay green, and nothing else in the change depends on the old version. Prefer that over pinning an old version. Adding or removing a dependency still escalates.
+- **Follow-ups and deferrals must pass YAGNI.** A non-blocking follow-up issue is work that tends never to be done, so "defer it to a follow-up" is not a safe middle option. For anything the Impl agent or a reviewer proposes to defer, decide which it is:
+  - **Not needed** — no concrete need in this unit of work or a planned one. Reject it; don't file it.
+  - **Needed for this work** — it blocks. Accept it and remediate now, or escalate if it widens scope.
+  - **Needed by planned work** — roll it into the existing open issue it belongs to, as a comment or edit in the tracker step of **Done**. Name that issue in the finding's `reason` and record the finding as `deferred`.
+
+  If it's needed but no planned issue fits and it doesn't belong in this work, escalate rather than filing a standalone follow-up. A bug that already exists outside the unit of work isn't a deferral; report it as **Done** describes.
 
 ## Proportionality
 
@@ -54,7 +73,18 @@ So judge it before spawning each new reviewer, in **both modes**. Put the questi
 - The production code has converged — no correctness finding for several rounds — and the remaining yield is prose, naming, or documentation drift.
 - The Impl agent has raised a scope or proportionality concern more than once. Treat the second one as a signal about the review, not about the finding, and do not authorise past it.
 
-Ask plainly — *is another round of this proportionate?* — with the round count, what the last two rounds actually yielded, and your recommendation. This goes to the user in supervised mode as much as unsupervised: they are deciding findings, not watching the budget, and a round they would have stopped is a round they paid for. In unsupervised mode it is an escalation like any other, so it waits for their answer.
+Ask plainly — *is another round of this proportionate?* — with the round count, what the last two rounds actually yielded, and your recommendation. This goes to the user in supervised mode as much as unsupervised: they are deciding findings, not watching the budget, and a round they would have stopped is a round they paid for.
+
+In unsupervised mode, decide it yourself — stop the code-quality rounds and go to the clarity round — when every one of these holds for the last code-quality round:
+
+- No accepted or open finding is a correctness, security or behaviour change.
+- No finding is above low-medium severity. Reviewers don't share a scale: `nit`, `minor`, `polish` and `low` are at or below it; a finding with no severity counts as above it unless it is surface work (naming, prose, comments, formatting).
+- Nothing in the round was escalated.
+- Tests are green and analyzers clean after its remediation.
+- At least two code-quality rounds have run.
+- The round's remediation was not a redesign from **Fix-of-fix chains** — one of those earns a full round of its own (see **Decision rules**).
+
+Record it as `stopReason: "disproportionate"`, with a `questions` entry `askedBy: "shepherd"`, `answeredBy: "shepherd"` whose answer lists each criterion and the evidence it held on. Post that in the round's table like any other decision; don't wait for a reply. If any criterion fails, ask the user as above — it is an escalation like any other, so it waits for their answer.
 
 If the rounds are stopped while a round is in flight, that is a cancellation, not a clean finish — record it as [`references/session-record.md`](references/session-record.md) describes.
 
@@ -143,7 +173,7 @@ A fix can introduce a bug of its own, and the next round finds it. That is norma
 
 For every finding, ask the Impl agent whether an earlier remediation introduced the defect. If one did, record that finding's id in `causedBy`. Following `causedBy` back from a finding gives its **chain**, e.g. `3.C4 → 4.1 → 5.1a`, where 4.1 was a bug in the fix for 3.C4 and 5.1a a bug in the fix for 4.1.
 
-**When a chain reaches three findings, escalate instead of remediating the third.** This applies in both modes, and the rest of the round goes ahead. Before you ask, have the Impl agent propose a redesign of the area the chain touched, without implementing it. The proposal must keep every invariant the chain's fixes recorded and say which of those invariants the current design makes hard to keep together. Then ask the user:
+**When a chain reaches three findings, escalate instead of remediating the third.** This applies in both modes, except where **Decision rules** lets you decide it unsupervised, and the rest of the round goes ahead. Before you ask, have the Impl agent propose a redesign of the area the chain touched, without implementing it. The proposal must keep every invariant the chain's fixes recorded and say which of those invariants the current design makes hard to keep together. Then ask the user:
 
 - the chain, as ids with each link's `short` and `invariant`;
 - the redesign proposal and the Impl agent's recommendation;
@@ -199,7 +229,7 @@ Have the reviewer run the `code-review` skill from the config on the scope. Then
 Repeat with a new reviewer each round until one of these happens:
 - A round produces no actionable findings (everything is rejected, or the reviewer found nothing).
 - Thrash: the ledger shows a round reversing an earlier accepted change as a matter of taste (round N changed X→Y, round N+1 suggests Y→X), or re-raising rejected findings without new arguments. Tell the user what you observed and stop the rounds. A reversal because the earlier change introduced a real bug is not thrash. Record it in `causedBy` and carry on, until the chain reaches the limit in **Fix-of-fix chains**.
-- The review has outgrown the artifact, and the user agrees it should stop — see **Proportionality**. The findings may still be real; this is the stop reason for when they have stopped being worth the round.
+- The review has outgrown the artifact, and the user agrees it should stop (or, unsupervised, its criteria all hold) — see **Proportionality**. The findings may still be real; this is the stop reason for when they have stopped being worth the round.
 - The user stops the rounds.
 - 10 rounds are done (hard cap).
 
@@ -261,7 +291,7 @@ If the retro was skipped, say so in one line with its cause. If it ran and repor
 Then (in both modes, these need the user's approval — pushing, opening PRs and changing the tracker are visible to others):
 
 1. **Ship.** Offer to push and open a PR, following the repo's conventions. If the user agrees, the Impl agent does it.
-2. **Update the tracker.** Read the open issues. For any whose assumptions, scope or details changed because of this session (something now done, a dependency added or removed, a design decision that affects it), propose a comment or edit. For every deferred item — out-of-scope bugs found, options set aside for later, follow-up work — propose a new issue. Show the user the list, then make the approved changes yourself, following the repo's issue-tracker conventions.
+2. **Update the tracker.** Read the open issues. For any whose assumptions, scope or details changed because of this session (something now done, a dependency added or removed, a design decision that affects it), propose a comment or edit. For every deferred item, propose the comment or edit that rolls it into the planned issue named in its `reason` — never a new follow-up issue (see **Decision rules**). Out-of-scope bugs that already existed are the exception: propose a new issue for each. Show the user the list, then make the approved changes yourself, following the repo's issue-tracker conventions.
 
    Every **accepted** retro finding is proposed here too, as a new issue — `action: "create"` — against its own target. Nothing is applied to a file: a retro finding is an issue, and whoever picks it up decides what to write. A deferred finding isn't proposed at all: it belongs to the user's own list, and the report already gives it a home under Open threads, so filing it would turn "not now" into a tracker item nobody chose.
 

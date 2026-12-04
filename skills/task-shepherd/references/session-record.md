@@ -70,13 +70,13 @@ The session directory and when to write are in **Session record** in `SKILL.md`;
 
 ## Questions
 
-- `askedBy: "shepherd"` marks a question you put to the user yourself rather than one relayed from the Impl agent. A fix-of-fix escalation and a **Proportionality** check are both examples.
+- `askedBy: "shepherd"` marks a question you raised yourself rather than one relayed from the Impl agent. A fix-of-fix escalation and a **Proportionality** check are both examples. With `answeredBy: "shepherd"` it is one you raised and settled yourself in unsupervised mode, and the answer says what settled it.
 - `chain` is set only on a fix-of-fix escalation. It holds the chain's finding ids, oldest first, ending with the finding that reached the limit, e.g. `["3.C4", "4.1", "5.1a"]`. It is `null` on every other question.
 
 ## Rounds
 
 - `cancelled` on a round means the rounds were stopped while that round was in flight. Its findings are whatever had arrived — set `revisit: true` on all of them, leave `implRecommendation` and `decision` as they stand, and say in `scopeNote` what had and hadn't reported. **A cancelled round's finding count is not comparable to a completed round's**, and `scopeNote` is also where to say when a round was deliberately scoped differently from a fresh sweep.
-- `stopReason` is the cause the rounds ended, and the five values are not interchangeable — the retro keys on it. `clean` is a round that produced nothing actionable. `thrash` and `cap` are as **Code quality rounds** describes. `disproportionate` is a stop under **Proportionality**. `user-requested` is the user stopping the rounds for any other reason. A stopped session recorded as `clean` tells the retro the loop converged when it did not; if none of the five fits, use the closest and say why in the round's `scopeNote` rather than inventing a sixth value.
+- `stopReason` is the cause the rounds ended, and the five values are not interchangeable — the retro keys on it. `clean` is a round that produced nothing actionable. `thrash` and `cap` are as **Code quality rounds** describes. `disproportionate` is a stop under **Proportionality**; when you decided it yourself in unsupervised mode, the `questions` entry for it (`askedBy` and `answeredBy` both `"shepherd"`) carries the criteria you checked and the evidence each held on. `user-requested` is the user stopping the rounds for any other reason. A stopped session recorded as `clean` tells the retro the loop converged when it did not; if none of the five fits, use the closest and say why in the round's `scopeNote` rather than inventing a sixth value.
 - Verification has no findings of its own; record it as a round with its result in `tests` and any bugs it found as accepted findings.
 
 ## Retro
