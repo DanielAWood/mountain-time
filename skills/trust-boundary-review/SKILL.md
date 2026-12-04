@@ -10,11 +10,11 @@ Three questions, asked of every boundary the change touches:
 
 1. **What leaves?** What does each client-visible value let the caller tell apart, and was that intended?
 2. **What enters?** What untrusted input reaches a model, tool or interpreter, and what authority does it get there?
-3. **Who may?** Is this caller allowed to act on this object, this field and this tenant?
+3. **Who may?** Is this caller allowed to act on this object, this field and this tenant — and is the check that says so the right check?
 
 Most defects here are not exploits. A field can be well-typed, tested and correctly named, and still undo a decision the project made about what a caller may learn. So read what the project decided before reading the code, and read every value a field can hold, not just its name.
 
-This review is narrow on purpose. It leaves out dependency CVEs, cryptography choices, denial of service and rate limits, and whether the surrounding logic computes the right answer.
+This review is narrow on purpose. It leaves out dependency CVEs, cryptography choices, denial of service and rate limits, infrastructure resource policies, and whether the surrounding logic computes the right answer. Whether a new gate refuses callers who should get through belongs to `blast-radius-review`; this review asks whether it lets through callers who should not.
 
 ## Target
 
@@ -41,11 +41,11 @@ List these before forming any finding. Judge the surfaces the scope has, not the
 
 A surface is something the code or config in scope can do when it runs. A design doc, plan or ADR is intent to check code against; it is not a surface, and neither is anything it proposes to build. On a diff, unchanged code does not become a surface because a changed doc mentions it.
 
-**Leaves:** every field the change can send to a client or other caller outside the trust boundary, in response bodies, stream chunks, error payloads, status codes, headers and redirects. Include client-bundled config. For each field, list **every value it can hold**, and trace it from producer to serializer.
+**Leaves:** every field the change can send to a client or other caller outside the trust boundary, in response bodies, stream chunks, error payloads, status codes, headers and redirects. Include client-bundled config. For each field, list **every value it can hold**, and trace it from producer to serializer. A credential the change commits to the repo also leaves, in test and fixture files too: history keeps it after the file is fixed.
 
-**Enters:** every untrusted source the change reads, including request fields, stored user content, third-party and tool responses, and model output. For each, name the sink it reaches: a model's context, a tool argument, a query, a shell, a filesystem path, a fetched URL, or rendered HTML or Markdown.
+**Enters:** every untrusted source the change reads, including request fields, stored user content, third-party and tool responses, and model output. For each, name the sink it reaches: a model's context, a tool argument, a query, a shell, a filesystem path, a fetched URL, a redirect target or `Location` header, another response header, a log line, a CSV or spreadsheet cell, a deserializer, or rendered HTML or Markdown. The quiet sinks — redirect, header, log, cell, deserializer — have no string-concatenation tell, so look for them by what the code does with the value, not by pattern.
 
-**Who may:** every route, handler, tool, job and query the change adds or widens. For each, name where identity comes from, where object ownership is checked, where the tenant comes from, and which fields the caller may set.
+**Who may:** every route, handler, tool, job and query the change adds or widens. For each, name where identity comes from, where object ownership is checked, where the tenant comes from, which fields the caller may set, and its **exposure**: `external` where a caller outside the network can reach it, `internal` where only authenticated callers inside it can. Group them by the resource they act on; standards 6 and 7 compare within a group.
 
 If a list is empty, say so in these words: "**Vacuous:** this review enumerated the scope and found no `<leaves|enters|who may>` surface." If all three are empty, stop with no findings; a docs-only diff ends here. A collating pass has to tell *the question does not arise here* from *nobody asked it*.
 
@@ -59,29 +59,60 @@ If a list is empty, say so in these words: "**Vacuous:** this review enumerated 
 
 4. **Response and write shapes are allowlists.** A response built by spreading a stored record exposes every column added later. A write that spreads a request body lets the client set `tenantId`, `role`, or ownership. Name the field. (OWASP API3:2023.)
 
-5. **Untrusted input does not get the authority of the instructions around it.** Name the source, path, sink, and what a successful attack obtains. For a model, that means which tools it can call, and with whose identity, once content in its context steers it. Stored content is untrusted, whoever typed it. Model output is untrusted at its own sinks: tool arguments, rendered Markdown, links. For a query, shell, path, URL or HTML sink, name the missing parameterization or encoding.
+5. **Untrusted input does not get the authority of the instructions around it.** Name the source, path, sink, and what a successful attack obtains. For a model, that means which tools it can call, and with whose identity, once content in its context steers it. Stored content is untrusted, whoever typed it. Model output is untrusted at its own sinks: tool arguments, rendered Markdown, links. For a query, shell, path, URL or HTML sink, name the missing parameterization or encoding. A redirect target needs an allowlist or a same-origin check. A header, log line or spreadsheet cell needs the encoding for *that* context: HTML escaping in a header is the right encoding for the wrong context, and still lets CRLF through. A deserializer fed untrusted bytes must be one that cannot construct arbitrary types. A fetched URL is in scope where the caller controls its host or scheme; control of the path alone is not SSRF.
 
-6. **The check belongs to every path that reaches the object.** Authorize per object and per field, not per route. A tenant taken from a request body or path, rather than from verified identity, is a defect. A tool the model can call is a route. Where one sibling has the check and another does not, name every sibling.
+6. **The check belongs to every path that reaches the object.** Authorize per object and per field, not per route. A tenant taken from a request body or path, rather than from verified identity, is a defect. A tool the model can call is a route. Within a resource group, where one sibling has the check and another does not, name every sibling — and the one that has it, with `path:line`, since that is the evidence the check was expected. A destructive operation less protected than its read sibling is the strongest form.
 
-7. **Enforcement is server-side and fails closed.** A rule enforced only in the client is not enforced. A guard whose error path lets the request through is off whenever its dependency is down, unless a documented decision accepts that.
+7. **A check that is present can still be the wrong check.** Omission has a sibling to point at; a wrong check does not, so map each permission or role check to the operations that actually run after it passes, and flag where:
+   - a permission for one resource gates operations on another;
+   - a create, read or list permission gates update, delete or grant;
+   - an `OR` lets a weaker permission satisfy a gate meant for a stronger one, or an early return allows before the stricter check runs;
+   - one check guards operation types that need distinct permissions;
+   - a mutation checks the target's status (active, enabled) but not its type, role or tenant, where some types are meant to be protected — admin, system, service-owned, federated;
+   - on a diff, the change widens who passes: a new `OR` branch, a broader permission accepted, a role requirement relaxed. A net widening is a finding even when the result looks correct; the decision it needs is whether the widening was intended.
+
+   Every standard 7 finding states the **intended rule** — "only the owner may…", "only non-system entities may be deleted", "only holders of the matching resource permission may…" — and why the present check fails it. Quote the decision where one exists. Where none does and you cannot state the rule from the code around it, the finding is `PLAUSIBLE (intent)`.
+
+8. **A security comparison is made once, on the canonical form, at the moment of use.** Flag:
+   - a case-insensitive comparison where exactness matters, or the reverse — allow and deny lists, role names, schemes, hosts, file extensions;
+   - normalization, decoding or path resolution that happens *after* the check, so the value checked is not the value used;
+   - a gate keyed on a name rather than on what the name resolves to: it misses callers that reach the same target inline or under another name. A gate keyed on the resolved target misses nothing, but must exclude same-suffix siblings. Say which one the change built;
+   - check-then-act: the object can change between the check and the action that relies on it — ownership checked, then the record re-fetched by id; a balance checked, then debited in a separate write. Name the window. A race nobody can widen into a real gain fails item 4 and is dropped.
+
+9. **Enforcement is server-side and fails closed.** A rule enforced only in the client is not enforced. A guard whose error path lets the request through is off whenever its dependency is down, unless a documented decision accepts that. Look for the quiet form too: a `catch` that logs and falls through to the success path, leaving the request treated as authenticated, authorized or validated. TLS verification turned off (`verify=False`, `InsecureSkipVerify`, a trust-all manager) on a path production reaches lets any peer act with the trusted peer's authority.
 
 ## Reasons That Clear Nothing
 
 - "The client doesn't display it." Anyone can read the wire.
 - "Only our own client calls this." The caller is whoever holds a session.
+- "It's internal-only." That is an access boundary, recorded as `exposure`, not a mitigation. An authenticated caller deleting another tenant's data is still the finding.
 - "An attacker could guess." Then show the guess is as good as the signal.
 - "It needs another bug to matter." State the chain and report it. Do not require a full exploit.
 - "Stakes are low today." That affects priority. Name the planned capability that raises them, if any.
 - "The field was renamed or reviewed last round." A review of a name is not a review of its values.
 
+## What Does Not Count
+
+The mirror of the list above. These are not findings here, however they are worded:
+
+- **A missing feature with no gain behind it.** "Should add a WAF", "should rate-limit", "should audit-log", general hardening. Where you can name who gains what, it is a finding under the standard that gain breaks; where you cannot, it fails item 4.
+- **Untrusted content in a model's context, by itself.** The finding is the authority it gains (standard 5): name the tool, the identity it runs with, or the sink its output reaches.
+- **A missing client-side check where the server enforces it.** The server is the boundary (standard 9). A check enforced only in the client is the finding, not one missing from the client.
+- **A guess at an unguessable id.** A random UUID is not guessable, so do not report a path whose only step is guessing one. It is not an authorization check either: where the id reaches other callers through shared links, logs or another tenant's view, a missing ownership check stands under standard 6.
+- **The operator's own inputs.** Environment variables, CLI flags and deploy-time config are not untrusted sources unless the change lets a caller set them.
+- **Documentation and test-only code**, except a committed credential. Confirm the file is test-only: a fixture or helper that production code imports is production code.
+
+Logging a secret, a token or another tenant's data in plaintext *is* a finding; logging an ordinary URL or identifier is not.
+
 ## Verify Before Reporting
 
 1. **In scope.** The change added it, altered it, or made it reachable.
-2. **It reaches the boundary.** Trace from producer to serializer or sink, with `path:line` at each end. Prefer demonstrating over arguing: parse the value through the schema, or run the path. Name the input that produces it. Where the types admit the value and no producer is known, mark it `PLAUSIBLE (unreached)`.
-3. **The gain is named.** Say who learns or does what, and what they would do next. A finding with no answer here is dropped.
-4. **The blast radius is named.** For a remedy that changes the wire, list the client code, tests and logs that read the old shape.
+2. **It reaches the boundary.** Trace from producer to serializer or sink, with `path:line` at each end. Prefer demonstrating over arguing: parse the value through the schema, or run the path. Name the input that produces it. Where the types admit the value and no producer is known, mark it `PLAUSIBLE (unreached)`. Verify every search hit is a real call site by reading it; a text match on a generic name like `handle` or `process` is not a caller.
+3. **The mitigation was looked for.** Before reporting, search the layers that would block this path if anything does: middleware, filters and interceptors in the same service; the authorizer and gateway config; schema or model constraints on the input; framework escaping and parameter binding at the sink. Cite what you find with `path:line`. A control that fully blocks the path means there is no finding — list it under the surfaces checked, naming the control. A control in another layer that leaves a gap does not clear it: report the finding, name the control and the gap.
+4. **The gain is named.** Say who learns or does what, and what they would do next. A finding with no answer here is dropped.
+5. **The blast radius is named.** For a remedy that changes the wire, list the client code, tests and logs that read the old shape.
 
-Drop silently only what fails item 1 or 3. Report the rest with what you could not establish.
+Drop silently only what fails item 1 or 4. Report the rest with what you could not establish.
 
 - **CONFIRMED** — contradicts a documented decision or its reason, or is a demonstrable violation of a standard, and the remedy is clear. Not available where the gain depends on how a model responds and you did not run that model.
 - **PLAUSIBLE** — the defect is real, and either the right remedy needs a design decision or the gain depends on model behavior you did not observe. Say which.
@@ -102,10 +133,13 @@ An overlay is where a project names its tenant model, identity source and what a
 ## Output
 
 ```
-path/to/file.ts:42  question <leaves|enters|who may>  standard <n>
+path/to/file.ts:42  question <leaves|enters|who may>  standard <n>  exposure <external|internal>
                     [CONFIRMED|PLAUSIBLE|PLAUSIBLE (intent)|PLAUSIBLE (unreached)]  [behavior-affecting]
 the surface, quoted, with the producer → boundary trace
 decision → the quoted decision and its reason, or "none documented"
+           for standard 7: the intended rule and why the present check fails it
+comparison → for standard 6: the sibling that has the check, with path:line
+control → the mitigating control found in another layer and its gap, or "none found"
 gain → who learns or does what, and what they do next
 remedy → the change, and where any removed detail goes instead
 reads the old one → the clients, tests and logs affected
@@ -119,5 +153,6 @@ Then one tally line: findings by verdict, the surfaces enumerated under each que
 - Do not edit, stage, or commit. Report only.
 - Do not report a pre-existing surface the change did not touch, on a diff scope.
 - Do not clear a value because its field's name sounds harmless. Read the values.
+- Do not clear a handler because it has a check. Read what the check gates.
 - Do not review message completeness; that is `error-path-review`'s.
 - Do not propose a remedy that drops detail internal consumers need without saying where it goes instead.
