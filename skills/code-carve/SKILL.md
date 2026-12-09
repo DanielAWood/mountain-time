@@ -6,7 +6,7 @@ argument-hint: "[commit|range|branch|PR#|path]"
 
 # Code Carve
 
-Carve the form. This pass removes material: whole branches, modes, layers, wrappers, and concepts the change added or made load-bearing. It changes nothing itself, and it never touches surface detail — comment wording and identifier names belong to `code-polish`, which runs after this pass has stopped producing findings.
+Carve the form. This pass removes material: whole branches, modes, layers, wrappers, and concepts the change added or made load-bearing. One reviewer, `correctness-review`, asks the question the rest do not — whether the change computes the right answer — because a structural remedy built on a wrong answer only makes the wrong answer easier to read. The pass changes nothing itself, and it never touches surface detail — comment wording and identifier names belong to `code-polish`, which runs after this pass has stopped producing findings.
 
 Run this repeatedly. Each round is a fresh reading of a changed codebase, so findings genuinely converge; stop when a round produces nothing actionable, or when rounds start reversing each other.
 
@@ -41,15 +41,25 @@ One entry per line, naming what to invoke:
 - skill: comment-slayer --kill-only
 - skill: trust-boundary-review
 - skill: blast-radius-review
+- skill: correctness-review
 ```
 
 `skill:` and `agent:` name something installed in the harness, and are the normal form — the defaults above are all installed skills a dispatched reviewer can invoke by name. `file:` is a path to an instruction file the reviewer reads and follows exactly; reach for it only where an entry genuinely cannot be invoked that way — a review that exists solely as a prompt file, or one the harness withholds from a subagent. Trailing arguments pass through to the entry.
 
-With no roster file, run those seven defaults. Check each entry resolves; if one doesn't, say so and carry on with the rest — never silently substitute another.
+With no roster file, run those eight defaults. Check each entry resolves; if one doesn't, say so and carry on with the rest — never silently substitute another.
 
-**A roster file replaces the defaults; it does not extend them.** The first file that exists is the whole roster, so a project or personal roster written before a default was added silently drops it, and the pass goes on looking complete. Before running, diff the resolved roster against the seven defaults above and **name every default it omits** — say which question therefore goes unasked this round, and that adding a line to the resolved roster file is what fixes it.
+**A roster file replaces the defaults; it does not extend them.** The first file that exists is the whole roster, so a project or personal roster written before a default was added silently drops it, and the pass goes on looking complete. Before running, diff the resolved roster against the eight defaults above and **name every default it omits** — say which question therefore goes unasked this round, and that adding a line to the resolved roster file is what fixes it.
 
-Worth adding, where the project has one: a correctness and bug review. This pass does not ask whether the code computes the right answer.
+`correctness-review` is among the defaults because no other reviewer asks whether the change computes the right answer — for every input its types admit, under concurrency, retry and partial failure, within a bounded wait — or what it breaks elsewhere through state it shares with paths it did not touch. Without it, a pass can approve a change that is clean, tested and wrong, and in a review loop the previous round's remedies go unreviewed for correctness, which is where the next round's defects come from. Hand it the previous round's remediation diff first.
+
+It divides overlapping ground with its neighbours by what the defect is, and its brief is narrowed to match:
+
+- An authorization check, or a check-then-act window on one, is `trust-boundary-review`'s. A race on anything else is `correctness-review`'s.
+- An existing caller refused, misparsing or getting a different answer through a contract the change narrowed — a signature, a required input, a response shape, a gate — is `blast-radius-review`'s. Breakage that travels through shared state, a cache, a lock, a lease or the order of side effects is `correctness-review`'s.
+- What an error says is `error-path-review`'s; whether the code is right to carry on after it is `correctness-review`'s.
+- An unbounded wait — no timeout, no page size, no retry cap — is `correctness-review`'s. `trust-boundary-review` excludes denial of service, so nothing else raises it.
+
+Where one of them sends `correctness-review` a handoff — `test-review`'s doubt that the behavior under test is right is the common one — it is the addressee. Nearly all its remedies carry the `behavior-affecting` label. Each CONFIRMED finding comes with its failing input and the invariant the fix keeps; carry both into the report, since whoever lands the fix needs a test that fails first.
 
 `error-path-review` is among the defaults because the two questions nobody else here asks are what a failure *tells the caller*, and whether one message is hiding several distinct causes.
 
@@ -115,7 +125,7 @@ Re-raise on the same terms a waiver justified by *an earlier round settled this 
 
 What is *not* re-raised is a waiver that asserts no checkable claim at all — *this is fine, I looked*, *it reads clearly to me*. List those, one line each, with three of the four fields a decided finding carries: the `path:line`, what was considered (in place of what it asserted), and the one-line reason. A one-liner naming only an area — "considered the export narrowing and left it" — is the same defect this pass is here to stop, committed by the report rather than by a reviewer.
 
-Rank the collated report: CONFIRMED trust-boundary findings and CONFIRMED blast-radius outages, then structural regressions, then missed simplifications, then spaghetti and branching growth, then boundary, ownership and type-precision problems, then file size, then legibility. Rank a merged finding by its highest band and name the others it spans. Prefer a small number of high-conviction findings over a long list of nits.
+Rank the collated report: CONFIRMED correctness findings, CONFIRMED trust-boundary findings and CONFIRMED blast-radius outages, then structural regressions, then missed simplifications, then spaghetti and branching growth, then boundary, ownership and type-precision problems, then file size, then legibility. Rank a merged finding by its highest band and name the others it spans. Prefer a small number of high-conviction findings over a long list of nits.
 
 Carry each reviewer's verdict through to the report rather than flattening it — they route differently. CONFIRMED findings carry a remedy ready to decide on. PLAUSIBLE ones do not, and go to **Design It Twice**.
 
@@ -166,7 +176,12 @@ A name that is wrong *because the abstraction is wrong* is not deferred — it i
 
 ## Approval Bar
 
-Do not approve merely because behavior seems correct. The bar is:
+Do not approve merely because behavior seems correct — and do not take its seeming correct from anything but `correctness-review`. The bar is:
+
+- no input the types admit, and no interleaving the code can run under, for which the change computes the wrong answer
+- no wait without a bound, and no bound longer than the resource held while waiting
+- no partial failure that leaves state a later read gets wrong
+- no shared-state invariant another path relies on broken by the change
 
 - no clear structural regression
 - no obvious missed opportunity to make the implementation dramatically simpler where such a path is visible
