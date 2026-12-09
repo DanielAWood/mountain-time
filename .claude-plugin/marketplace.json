@@ -17,6 +17,7 @@
         "./skills/error-path-review",
         "./skills/trust-boundary-review",
         "./skills/blast-radius-review",
+        "./skills/correctness-review",
         "./skills/comment-slayer",
         "./skills/naming-review",
         "./skills/prose-review",

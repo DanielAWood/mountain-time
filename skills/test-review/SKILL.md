@@ -104,7 +104,7 @@ Sometimes a test asserts an outcome the production code should probably not prod
 
 Do not resolve that doubt here, in either direction. Loosening the assertion deletes the only record of what the code does, and rewording the production doc comment so the two agree makes the documentation consistent with code that may be the defect. Both read as tidying and both bury the question.
 
-Report it as a note handing it over — to `error-path-review` where it is an error whose message names one of several items that satisfy one condition, or to the project's correctness review otherwise. The giveaway is an expected value that reads as a single-cause answer where the condition under test can hold for several items at once: one id, one filename, or the word "first" in the assertion, the test name, or the doc comment it was written from.
+Report it as a note handing it over — to `error-path-review` where it is an error whose message names one of several items that satisfy one condition, or to `correctness-review` otherwise. The giveaway is an expected value that reads as a single-cause answer where the condition under test can hold for several items at once: one id, one filename, or the word "first" in the assertion, the test name, or the doc comment it was written from.
 
 Write the note as a **question with evidence**, not an impression, because a hunch is what a receiving reviewer is entitled to drop:
 
