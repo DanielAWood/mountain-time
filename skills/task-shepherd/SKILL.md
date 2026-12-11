@@ -37,10 +37,9 @@ For the Impl agent's open questions, answer them yourself when the issue, the re
 - The change touches a public API, data schema or migration, auth/permissions, security boundaries, infrastructure, or dependencies (adding, removing or upgrading).
 - The change deletes or weakens tests, or widens the scope beyond the unit of work.
 - The Impl agent cannot write a test that fails before an accepted correctness fix (see **Implementation**).
-- A finding completes a **fix-of-fix chain** — see **Fix-of-fix chains**. Like **Proportionality**, this one goes to the user in supervised mode too, and unsupervised you decide it only when **Decision rules** says so.
+- A finding completes a **fix-of-fix chain** — see **Fix-of-fix chains**. This one goes to the user in supervised mode too, and unsupervised you decide it only when **Decision rules** says so.
 - The decision reverses one the user made earlier in this session.
 - Anything needing the user's hands: sign-ins, credentials, secrets.
-- **The review has outgrown the artifact**, and the criteria for deciding it yourself don't all hold — see **Proportionality**. Every other trigger here is about the risk of a change; this one is about the cost of continuing to look.
 
 When you escalate, decide everything in the round that isn't flagged, then ask about just the flagged items using the same table and verbatim text as supervised mode. Above the verbatim text, say in a sentence or two of plain product terms what the question is about and why it matters — what a user or caller would see, not finding ids, internal shorthand or symbol names alone. The user comes to it cold, and a question they have to ask about costs another round-trip. If a push-notification tool is available, use it so the user knows you're blocked. Wait for the answer before remediation begins.
 
@@ -69,15 +68,15 @@ Rules for decisions the user has made the same way often enough that you can mak
 
 Each round costs real tokens and real wall-clock, and nothing else in this skill stops a review that has stopped being worth running. The rounds end on a clean result, on thrash, or at the cap — all three are properties of the *findings*, and none of them fires when the findings keep arriving but stop mattering.
 
-So judge it before spawning each new reviewer, in **both modes**. Put the question to the user when the yield no longer justifies another round:
+So judge it before spawning each new reviewer, in **both modes**. These are the signs the yield no longer justifies another round:
 
 - Two or more consecutive rounds whose findings are all surface or consistency work on an artifact that is not production code.
 - The production code has converged — no correctness finding for several rounds — and the remaining yield is prose, naming, or documentation drift.
 - The Impl agent has raised a scope or proportionality concern more than once. Treat the second one as a signal about the review, not about the finding, and do not authorise past it.
 
-Ask plainly — *is another round of this proportionate?* — with the round count, what the last two rounds actually yielded, and your recommendation. This goes to the user in supervised mode as much as unsupervised: they are deciding findings, not watching the budget, and a round they would have stopped is a round they paid for.
+In supervised mode, ask plainly — *is another round of this proportionate?* — with the round count, what the last two rounds actually yielded, and your recommendation. The user is deciding findings, not watching the budget, and a round they would have stopped is a round they paid for.
 
-In unsupervised mode, decide it yourself — stop the code-quality rounds and go to the clarity round — when every one of these holds for the last code-quality round:
+In unsupervised mode, never ask. Stop the code-quality rounds and go to the clarity round when every one of these holds for the last code-quality round; otherwise run the next round:
 
 - No accepted or open finding is a correctness, security or behaviour change.
 - No finding is above low-medium severity. Reviewers don't share a scale: `nit`, `minor`, `polish` and `low` are at or below it; a finding with no severity counts as above it unless it is surface work (naming, prose, comments, formatting).
@@ -86,7 +85,7 @@ In unsupervised mode, decide it yourself — stop the code-quality rounds and go
 - At least two code-quality rounds have run.
 - The round's remediation was not a redesign from **Fix-of-fix chains** — one of those earns a full round of its own (see **Decision rules**).
 
-Record it as `stopReason: "disproportionate"`, with a `questions` entry `askedBy: "shepherd"`, `answeredBy: "shepherd"` whose answer lists each criterion and the evidence it held on. Post that in the round's table like any other decision; don't wait for a reply. If any criterion fails, ask the user as above — it is an escalation like any other, so it waits for their answer.
+Record it as `stopReason: "disproportionate"`, with a `questions` entry `askedBy: "shepherd"`, `answeredBy: "shepherd"` whose answer lists each criterion and the evidence it held on. Post that in the round's table like any other decision; don't wait for a reply. If any criterion fails, the code isn't ready for the clarity round: start the next round, and say in the round's table which criterion failed. Thrash and the hard cap still bound the loop.
 
 If the rounds are stopped while a round is in flight, that is a cancellation, not a clean finish — record it as [`references/session-record.md`](references/session-record.md) describes.
 
