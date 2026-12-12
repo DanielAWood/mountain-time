@@ -56,6 +56,11 @@ The session directory and when to write are in **Session record** in `SKILL.md`;
         "target": { "skill": "", "artifact": "" },
         "proposedAction": "issue",
         "decision": null, "decidedBy": null, "reason": "" }
+    ],
+    "escalations": [
+      { "refs": ["q<n>", "<round>.<index>"], "short": "",
+        "prevention": "lookup | research | prototype | rule | none",
+        "action": "", "finding": "retro.<n> | null" }
     ]
   },
   "outcome": { "finalSha": null, "pushed": false, "pr": null,
@@ -76,6 +81,7 @@ The session directory and when to write are in **Session record** in `SKILL.md`;
 
 ## Questions
 
+- A question has no id field. Refer to one as `q<n>`, its 1-based position in `questions`, so append to the array and never reorder it.
 - `askedBy: "shepherd"` marks a question you raised yourself rather than one relayed from the Impl agent. A fix-of-fix escalation and a **Proportionality** check are both examples. With `answeredBy: "shepherd"` it is one you raised and settled yourself in unsupervised mode, and the answer says what settled it.
 - `chain` is set only on a fix-of-fix escalation. It holds the chain's finding ids, oldest first, ending with the finding that reached the limit, e.g. `["3.C4", "4.1", "5.1a"]`. It is `null` on every other question.
 
@@ -87,8 +93,9 @@ The session directory and when to write are in **Session record** in `SKILL.md`;
 
 ## Retro
 
-- `retro` is always written, even when the retro is skipped, so the record says the retro didn't run rather than leaving it unanswered. A skip is exactly `"skipped": true`, `"ranAt": null`, an empty `findings` array, and one of three `skipReason` values — `no-retro-flag` (the user passed `--no-retro`), `skill-not-installed`, or `unusable-output` (it ran but returned nothing you could record). Those three are the whole set; `ranAt` carries a timestamp exactly when `skipped` is false. **A retro that ran and found nothing is not a skip**: it is `skipped: false` with an empty `findings` array, and the report says so differently. Write the block as soon as the retro agent returns (or as soon as you know it is skipped), set `updatedAt`, and write it again once the findings are decided.
+- `retro` is always written, even when the retro is skipped, so the record says the retro didn't run rather than leaving it unanswered. A skip is exactly `"skipped": true`, `"ranAt": null`, empty `findings` and `escalations` arrays, and one of three `skipReason` values — `no-retro-flag` (the user passed `--no-retro`), `skill-not-installed`, or `unusable-output` (it ran but returned nothing you could record). Those three are the whole set; `ranAt` carries a timestamp exactly when `skipped` is false. **A retro that ran and found nothing is not a skip**: it is `skipped: false` with an empty `findings` array, and the report says so differently. Write the block as soon as the retro agent returns (or as soon as you know it is skipped), set `updatedAt`, and write it again once the findings are decided.
 - `target` is one shape or the other, never both keys: `{ "repo", "artifact" }` for an artifact in the work repo, `{ "skill", "artifact" }` for one inside a skill that isn't — the second entry above shows that arm. The tracker step branches on which key is present, so copy whichever the retro sent rather than normalising it.
 - Between the retro returning and its findings being decided in **Done**, `decision` and `decidedBy` are `null`: that is the state the record is written and rendered in, so they are nullable rather than absent.
 - `retro.findings` come back from the retro as JSON, in rank order; store them in that order, which is what the `#` column and each `retro.<n>` id mean. Copy the retro's fields across unaltered — `reason` is the one field you author, and the rule below binds it.
+- `retro.escalations` has one entry per time the session stopped for the user, in session order, copied across unaltered. `refs` lists the question and finding ids that record that one stop; `finding` is the retro finding that proposes the prevention, if any. The entries carry no decision. An empty array on a retro that ran means nothing was escalated; records written before this field existed lack it.
 - The retro's fields are the exception to recording verbatim text: they must contain no quoted finding, answer, tool output or file contents — see **Session retro**. That includes the `reason` you write when deciding one.
