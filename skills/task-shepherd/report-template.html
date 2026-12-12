@@ -67,6 +67,7 @@ const findings = rounds.flatMap(r => (r.findings || []).map(f => ({ ...f, round:
 const retro = S.retro || null;
 // A skipped retro has no live findings, whatever the record left in the array.
 const retroFindings = (retro && !retro.skipped && retro.findings) || [];
+const retroEscalations = (retro && !retro.skipped && retro.escalations) || [];
 const DECISIONS = ["accepted", "rejected", "modified", "deferred"];
 const REC_TO_DECISION = { accept: "accepted", reject: "rejected", modify: "modified" };
 
@@ -273,7 +274,7 @@ function findingsTable() {
 
 function qa(list) {
   return list.map(q => el("div", { class: "qa" },
-    el("div", { class: "label" }, [`${q.phase || ""} · asked by ${q.askedBy || "impl"} · answered by ${q.answeredBy || "—"}`,
+    el("div", { class: "label" }, [`q${questions.indexOf(q) + 1} · ${q.phase || ""} · asked by ${q.askedBy || "impl"} · answered by ${q.answeredBy || "—"}`,
       q.chain && q.chain.length ? ` · fix-of-fix chain ${q.chain.join(" → ")}` : ""].join("")),
     el("div", { class: "verbatim" }, q.question || ""),
     el("div", { class: "label" }, "Answer"),
@@ -298,6 +299,25 @@ function shepherdCalls() {
       : [],
     el("div", { class: "label" }, "Questions answered by the shepherd"),
     answered.length ? qa(answered) : empty("None."));
+}
+
+// Records written before the retro accounted for escalations have no array at all,
+// which is not the same as a session that escalated nothing.
+function escalationsSection() {
+  if (!retro || retro.skipped || !Array.isArray(retro.escalations)) return;
+  if (!retroEscalations.length) return section("Escalations to the user", empty("Nothing was escalated."));
+  const preventable = retroEscalations.filter(e => e.prevention !== "none").length;
+  section("Escalations to the user",
+    el("div", { class: "filters" }, el("span", {},
+      `${preventable} of ${retroEscalations.length} could have been prevented. The action is what would have settled it without asking.`)),
+    el("table", {},
+      el("thead", {}, el("tr", {}, ...["Refs", "Asked", "Prevention", "Action", "Retro finding"].map(h => el("th", {}, h)))),
+      el("tbody", {}, retroEscalations.map(e => el("tr", {},
+        el("td", { class: "mono" }, (e.refs || []).join(", ") || "—"),
+        el("td", {}, e.short || ""),
+        el("td", {}, e.prevention || "—"),
+        el("td", {}, e.action || ""),
+        el("td", { class: "mono" }, e.finding || "—"))))));
 }
 
 function retroSection() {
@@ -362,6 +382,7 @@ findingsTable();
 questionsSection();
 shepherdCalls();
 retroSection();
+escalationsSection();
 openThreads();
 </script>
 </body>

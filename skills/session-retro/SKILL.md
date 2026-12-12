@@ -1,6 +1,6 @@
 ---
 name: session-retro
-description: "Retrospective on how a shepherded session ran, not on the code it produced. Reads the session ledger for thrash, rejection and modification patterns, escalation rate, per-round reviewer yield, round count and stop reason, how much of each round came from the previous round's remediation, and the questions the session had to ask, and reports at most seven ranked retro findings — each naming what it cost and the one artifact to change, proposed as an issue. Cites counts, round numbers and decision ids only, never raw text. Use when task-shepherd asks for the session retro, after verification and before the tracker step."
+description: "Retrospective on how a shepherded session ran, not on the code it produced. Reads the session ledger for thrash, rejection and modification patterns, escalation rate, per-round reviewer yield, round count and stop reason, how much of each round came from the previous round's remediation, and the questions the session had to ask. Reports at most seven ranked retro findings — each naming what it cost and the one artifact to change, proposed as an issue — and accounts for every escalation to the user with the lookup, research, prototype or rule that could have prevented it. Cites counts, round numbers and decision ids only, never raw text. Use when task-shepherd asks for the session retro, after verification and before the tracker step."
 argument-hint: "<session dir holding session.json> --worktree <path>"
 ---
 
@@ -43,6 +43,31 @@ Compute all of them before writing anything. They are what you have; a finding t
 7. **Remedy-caused findings.** For each round after the first, how many of its findings concern code the previous round's remediation wrote or half-applied. `defectScope` is the direct evidence: a run of `class-declined` entries, or `class` entries whose `sweptSites` kept growing round over round, says one rule was being chased site by site. This is the normal shape of a multi-round session, so the finding is not that it happened — it is a rule stated in enough places to need the sweep, or a remedy repeatedly written wider than approved.
 8. **Questions asked.** `questions`, each with who answered it. A question the shepherd answered from the repo's own docs is a doc that was hard to find; a question that went to the user and was answered in one line is a decision nobody had recorded. This signal is the reason the gates count a question round-trip as a cost and a question not asked as a remedy effect.
 
+## Account For Every Escalation
+
+Signals 4 and 8 give rates. This is the list behind them: every time the session stopped for the user, and whether something done earlier would have made the stop unnecessary. It is complete and unranked, and the cap of seven does not apply to it.
+
+An escalation is either of these, and nothing else:
+
+- a `questions` entry with `answeredBy: "user"`, cited as `q<n>`, its 1-based position in the array;
+- a finding with `escalated: true` and `decidedBy: "user"`, cited by its id.
+
+A finding the shepherd decided is not one, even with `escalated: true`. Nor is a finding the user decided in supervised mode without that flag, since there the user decides everything by design. One stop is often recorded twice, as a question and as the finding it was about: give it one entry with both in `refs`. Several questions put to the user in one message are still separate entries, because each may have a different prevention.
+
+For each, read the question and then the answer. The answer shows what was missing. Pick the first `prevention` that would have supplied it:
+
+- `lookup` — the repo already said so, in its docs, conventions, code or an earlier answer in this session. Name the file and open it in the worktree to confirm it settles the question; for an earlier answer, name its `q<n>`. The worktree is the state *after* the session, so if the record shows the session wrote that text, it was not there to find.
+- `research` — public knowledge settles it: a tool's documentation, a library's behaviour, an established practice.
+- `prototype` — running something settles it: a repro, a measurement, a throwaway version of each option, a check in the real app. This covers a factual dispute nobody tested, and a choice the user could have made sooner with something to look at, or that the result would have made for them.
+- `rule` — the answer is a standing preference or permission that would hold next time too. Writing it down prevents the next one. Name where it belongs.
+- `none` — only the user could supply it, then and there: a credential, a one-off product or priority call, an approval that should stay theirs.
+
+`action` says what to do concretely: who would have done it, at what point in the session, and what it would have shown. "Research it first" is not an action; "before asking in round 2, the Impl agent checks the library's docs for its offline behaviour" is. For `none`, say what only the user had.
+
+Test it against the answer the user gave. If they chose against the recommendation, or added a fact or constraint that appears nowhere else in the record, then the action you name has to produce *that* answer, or the entry is `none`. **`none` is an honest result**, and an approval the workflow requires on purpose is not a failure to prevent. Do not stretch a prevention to make the escalation look avoidable.
+
+Then look across the entries. A prevention that recurs, or one that would have saved a costly stop, is a candidate finding: take it through the gates below like any other, targeting the artifact that would make the action happen next time, and put its id in the entry's `finding`. An entry whose prevention did not become a finding keeps `finding: null`.
+
 ## Three Gates
 
 Every finding passes all three. They exist because the default failure of this review is a page of advice that would read identically for any session.
@@ -69,7 +94,7 @@ Each finding carries a free-form kebab-case `category` slug and a `proposedCateg
 - `{ "repo": "<the record's repo>", "artifact": "<path>" }` — the artifact is in the work repo, or would be created there: a missing guardrail, a convention nobody wrote down, a check that would have caught a review finding, or a skill whose source lives in this repo. Copy `repo` from the record verbatim, so the two are comparable.
 - `{ "skill": "<name>", "artifact": "<path inside the skill>" }` — the finding is about a skill that is not in the work repo: the ledger, the rounds, the review roster, a skill's own instructions. `artifact` is the path within that skill, such as `SKILL.md`. You normally cannot open it: a skill you are reporting on sits outside the worktree.
 
-`skill` is a skill's name, not a repo, which is why it is a different key rather than a different kind of string in the same one. Do not try to resolve which repo owns a skill: that depends on how the skill was installed, which is not visible from here. The shepherd resolves it at the tracker step, branching on which key it finds.
+`skill` is a skill's name, not a repo, which is why it is a different key rather than a different kind of string in the same one. Do not name the repo that owns a skill: the shepherd knows where those issues go, and branches on which key it finds at the tracker step.
 
 A config or steering file gets named at its **project-scoped** path — `.agents/code-carve-roster.md`, `.agents/task-shepherd-config.md`, `CLAUDE.md` — which is in the work repo, is checkable, and is where a convention that cost *this* repo rounds belongs. The same file in a home directory would silently change every other project the user shepherds, so it is a different artifact and not this finding's target.
 
@@ -93,22 +118,32 @@ A ranked table first. Name the owner beside the artifact, since the same path �
 |---|---|---|---|
 ```
 
-Then the same findings as a JSON array, in the same rank order. This is the copy that reaches the session record, so the full text of `finding`, `evidence` and `cost` goes here and nowhere else — the table carries `short` and the routing columns. It mirrors the record's `retro.findings` with the decision fields omitted, since the shepherd fills those in once they are decided:
+Then a JSON object. `findings` holds the same findings in the same rank order. This is the copy that reaches the session record, so the full text of `finding`, `evidence` and `cost` goes here and nowhere else — the table carries `short` and the routing columns. It mirrors the record's `retro.findings` and `retro.escalations`, with the decision fields omitted, since the shepherd fills those in once they are decided:
 
 ```json
-[
-  { "id": "retro.1", "category": "process", "proposedCategory": false,
-    "short": "", "finding": "", "evidence": "", "cost": "",
-    "target": { "repo": "", "artifact": "" }, "proposedAction": "issue" },
-  { "id": "retro.2", "category": "process", "proposedCategory": false,
-    "short": "", "finding": "", "evidence": "", "cost": "",
-    "target": { "skill": "", "artifact": "" }, "proposedAction": "issue" }
-]
+{
+  "findings": [
+    { "id": "retro.1", "category": "process", "proposedCategory": false,
+      "short": "", "finding": "", "evidence": "", "cost": "",
+      "target": { "repo": "", "artifact": "" }, "proposedAction": "issue" },
+    { "id": "retro.2", "category": "process", "proposedCategory": false,
+      "short": "", "finding": "", "evidence": "", "cost": "",
+      "target": { "skill": "", "artifact": "" }, "proposedAction": "issue" }
+  ],
+  "escalations": [
+    { "refs": ["q3", "2.1"], "short": "", "prevention": "prototype",
+      "action": "", "finding": "retro.1" },
+    { "refs": ["q5"], "short": "", "prevention": "none",
+      "action": "", "finding": null }
+  ]
+}
 ```
+
+`escalations` is in session order, with one entry per stop, and is `[]` when nothing was escalated. `short` says in your own words what the user was asked; **Never Quote** binds it and `action` like every other field.
 
 `evidence` carries round numbers, counts, ids and paths; `cost` carries what this session paid, in rounds, turns, questions or bugs.
 
-Close by accounting for **every signal, by name** — all of the ones listed above, not only the ones that produced a finding: for each, whether it yielded a finding, was computed and came back clean, or could not be computed from this record. Then findings reported and how many candidates the gates cut. An agent that names them all and shows four clean has said something; one that lists the two it got round to has said nothing, and the account is the only trace that the sweep was complete.
+Close by accounting for **every signal, by name** — all of the ones listed above, not only the ones that produced a finding: for each, whether it yielded a finding, was computed and came back clean, or could not be computed from this record. Then the escalation count, split by `prevention`, checked against the record so that none is missing. Then findings reported and how many candidates the gates cut. An agent that names them all and shows four clean has said something; one that lists the two it got round to has said nothing, and the account is the only trace that the sweep was complete.
 
 ## Do Not
 
@@ -117,5 +152,5 @@ Close by accounting for **every signal, by name** — all of the ones listed abo
 - Do not review the code. A bug in the diff is not your subject even if you see one; the rounds had reviewers for that, and a finding about the code is a finding the gates cannot cost.
 - Do not re-decide a finding. Whether round 3's rejection was correct is the user's call, already made. That it was the third rejection of the same kind is your subject.
 - Do not report generic practice. If the finding would read the same for a session in another repo, it fails gate 1.
-- Do not exceed seven, and do not pad to reach it.
+- Do not exceed seven findings, and do not pad to reach it. The escalations list is separate and always complete.
 - Do not infer from anything outside the record. No transcripts, no session logs, no recollection of how the session felt. The worktree is the one exception and **Target** states its limits.

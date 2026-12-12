@@ -272,7 +272,7 @@ Its prompt needs:
 - "This is read-only. Do not edit, stage or commit anything, in any repo."
 - "Cite counts, round numbers, decision ids and paths. Never quote finding text, answer text, tool output or file contents."
 
-The retro returns at most seven ranked findings as JSON. Record them in `retro` with `decision` and `decidedBy` null (see [`references/session-record.md`](references/session-record.md)), set `ranAt` and `updatedAt`, and render the report. They are decided with the final report, in **Done** — not in a round of their own.
+The retro returns a JSON object: `findings`, at most seven and ranked, and `escalations`, one entry for every time the session stopped for the user, each with what could have prevented it. Record both in `retro`, the findings with `decision` and `decidedBy` null (see [`references/session-record.md`](references/session-record.md)), set `ranAt` and `updatedAt`, and render the report. The findings are decided with the final report, in **Done** — not in a round of their own. The escalations are an account, not proposals, so nothing in them is decided.
 
 Two other things make it a skip, and neither is a clean result: the skill isn't installed, or it ran and returned output you cannot parse into the record. In both, don't improvise a retro yourself and don't let it block the session — record the skip, in the shape [`references/session-record.md`](references/session-record.md) gives, and carry on to **Done**. **An empty findings array is not one of them** — that retro ran. The retro is the one review step with no entry in the config, which is why its missing-skill case is handled here rather than there.
 
@@ -298,18 +298,30 @@ Each finding is **accepted, rejected or deferred**, and that is the whole vocabu
 
 The full text, evidence and cost are in `report.html`; the table carries the short line only. In unsupervised mode you decide them, and show the table with your decisions and a one-line reason each. Write every decision, `decidedBy` and `reason` back to `retro.findings`, set `updatedAt`, and render the report.
 
+Below that table, give the escalations in one line: how many there were, how many were preventable, and the count for each `prevention` value. The entries themselves are in the report.
+
 If the retro was skipped, say so in one line with its cause. If it ran and reported nothing, say *that* — a session with no retro findings is the clean result, not an empty table to print.
 
 Then (in both modes, these need the user's approval — pushing, opening PRs and changing the tracker are visible to others):
 
 1. **Ship.** Offer to push and open a PR, following the repo's conventions. If the user agrees, the Impl agent does it.
-2. **Update the tracker.** Read the open issues. For any whose assumptions, scope or details changed because of this session (something now done, a dependency added or removed, a design decision that affects it), propose a comment or edit. For every deferred item, propose the comment or edit that rolls it into the planned issue named in its `reason` — never a new follow-up issue (see **Decision rules**). Out-of-scope bugs that already existed are the exception: propose a new issue for each. Show the user the list, then make the approved changes yourself, following the repo's issue-tracker conventions.
+2. **Update the tracker.** Read the open issues. For any whose assumptions, scope or details changed because of this session (something now done, a dependency added or removed, a design decision that affects it), propose a comment or edit, if it passes this test: **would whoever picks up that issue miss the information, reading only what they would read anyway** — the issue, the code it touches, and the docs and ADRs that govern it? If they would find it there, don't offer it. "This helper now exists" or "this endpoint now rejects X" is visible in the code; a decision made in this session and written nowhere, or a constraint in a place the issue gives no reason to look, is not. Say in the proposal what they would miss. For every deferred item, propose the comment or edit that rolls it into the planned issue named in its `reason` — never a new follow-up issue (see **Decision rules**). Out-of-scope bugs that already existed are the exception: propose a new issue for each. Show the user the list, then make the approved changes yourself, following the repo's issue-tracker conventions.
 
    Every **accepted** retro finding is proposed here too, as a new issue — `action: "create"` — against its own target. Nothing is applied to a file: a retro finding is an issue, and whoever picks it up decides what to write. A deferred finding isn't proposed at all: it belongs to the user's own list, and the report already gives it a home under Open threads, so filing it would turn "not now" into a tracker item nobody chose.
 
-   Which key `target` carries says where the issue goes. `repo` is the work repo: file there like anything else in this step. `skill` names a *skill*, not a repo, because the retro cannot see where a skill it isn't looking at came from — so you resolve it, from the directory that skill is installed in. If that directory is a git checkout of a repo the user has, file there. If it's an installed copy — a plugin directory, or anything `npx skills` wrote — there is no tracker to file against: show the user the proposal with the reason that no owning repo could be resolved, and leave it `proposed` unless they decline it.
+   Which key `target` carries says where the issue goes. `repo` is the work repo: file there like anything else in this step. `skill` names a *skill*, not a repo, and its issue goes where **Filing against a skill** says.
 
-   Creating issues needs the user's approval even in unsupervised mode, by the same rule as everything else in this step. Record each outcome in `outcome.trackerChanges` alongside the rest, naming the finding id in the title so the record ties the two together.
+   Creating issues needs the user's approval even in unsupervised mode, by the same rule as everything else in this step. Record each outcome in `outcome.trackerChanges` alongside the rest, naming the finding id in the recorded title so the record ties the two together.
 3. **Clean up.** Once the branch is pushed (or the user says so), have the Impl agent remove its worktree — unless `session.json` says `"worktree": "in-place"`, in which case leave the checkout alone.
 
 Record the outcome of steps 1 and 2 (`pushed`, `pr`, `trackerChanges`) in `session.json` and render the report again.
+
+### Filing against a skill
+
+File it on `DanielAWood/mountain-time`, always. An installed skill has no git repo behind it, and it doesn't need one: don't go looking for another owner.
+
+Read that repo's open issues before proposing. If one already covers the finding, propose a comment with what this session adds, or nothing if it adds nothing.
+
+**That repo is public, and the work repo may not be.** Write the issue for a reader who has never seen this session: what the skill does, what it cost in rounds, turns or questions, and the proposed change to the named file. Leave out the work repo's name, its paths, branches, symbols and issue numbers, the session directory, and anything about the product. The retro's `finding` and `evidence` fields may carry those, so rewrite them rather than pasting. Show the user the exact title and body when you ask for approval.
+
+If filing fails (no `gh` auth, issues disabled), leave it `proposed` and give the user the body to file by hand.
