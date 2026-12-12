@@ -13,6 +13,9 @@ The session directory and when to write are in **Session record** in `SKILL.md`;
   "config": { "code-review": "", "clarity-review": "" },
   "startedAt": "<ISO 8601>", "updatedAt": "<ISO 8601>", "endedAt": null,
   "status": "in-progress | done",
+  "rotateImpl": false,
+  "implAgent": "<current agent id>",
+  "implRotations": [ { "beforeRound": 4, "contextTokens": 162026, "gaps": 2 } ],
   "questions": [
     { "phase": "implementation | round-<n> | verification", "askedBy": "impl | shepherd",
       "question": "<verbatim>", "answer": "<verbatim>", "answeredBy": "user | shepherd",
@@ -67,6 +70,12 @@ The session directory and when to write are in **Session record** in `SKILL.md`;
                "trackerChanges": [ { "action": "comment | edit | create", "title": "", "url": null, "status": "proposed | done | declined" } ] }
 }
 ```
+
+## Impl agent
+
+- `rotateImpl` is whether the user passed `--rotate-impl`. When it is `false`, `implRotations` stays empty.
+- `implAgent` is the ID of the agent that owns the code now. Read it from here after a compaction rather than from memory: messaging a replaced agent puts two owners on one worktree.
+- `implRotations` has one entry per handover, in order, and is empty when there were none. `beforeRound` is the `n` of the round that follows it. `contextTokens` is the outgoing agent's last `subagent_tokens`, or `null` if the notice had none. `gaps` counts the questions about the earlier work the new agent had to ask, which is how many things `decisions.md` should have said and didn't.
 
 ## Findings
 

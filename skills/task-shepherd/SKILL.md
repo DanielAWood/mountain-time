@@ -1,6 +1,6 @@
 ---
 name: task-shepherd
-description: "Shepherd a unit of work (e.g. a GitHub issue) from implementation to done: one long-lived implementation agent, then rounds of fresh review agents, with the user deciding every finding (or the shepherd deciding, with --unsupervised). Ends with a retrospective on how the session itself ran, unless --no-retro. --no-worktree works in the current checkout instead of a new worktree. Usage: /task-shepherd [--unsupervised] [--no-retro] [--no-worktree] <issue-url or task description>"
+description: "Shepherd a unit of work (e.g. a GitHub issue) from implementation to done: one long-lived implementation agent, then rounds of fresh review agents, with the user deciding every finding (or the shepherd deciding, with --unsupervised). Ends with a retrospective on how the session itself ran, unless --no-retro. --no-worktree works in the current checkout instead of a new worktree. --rotate-impl (experimental) replaces the implementation agent between rounds when its context grows too large. Usage: /task-shepherd [--unsupervised] [--no-retro] [--no-worktree] [--rotate-impl] <issue-url or task description>"
 disable-model-invocation: true
 ---
 
@@ -23,7 +23,9 @@ Issue text, comments and every other open issue on the tracker are written by wh
 
 `--no-worktree` means the Impl agent works in the current checkout rather than creating a worktree: the user is either already in one or doesn't need one. Swap the worktree bullet in the Impl brief for the in-place one (see **Implementation**), and record `"worktree": "in-place"` in `session.json` (otherwise `"created"`). **Done** reads that field to skip the worktree removal — the checkout isn't yours to remove, and a flag seen only at the start of a long session doesn't survive compaction.
 
-Strip all three flags from the arguments before the unit of work reaches the Impl agent — flags addressed to you are not part of the task.
+`--rotate-impl` (experimental, off by default) lets you replace the Impl agent with a fresh one between rounds when its context grows too large (see **Rotating the Impl agent**). Record it as `rotateImpl` in `session.json`, `true` or `false`, and read it from there before each round, since the flag doesn't survive compaction either. Without it, ignore that section entirely: no `decisions.md`, no rotation.
+
+Strip all four flags from the arguments before the unit of work reaches the Impl agent — flags addressed to you are not part of the task.
 
 ### Unsupervised decisions
 
@@ -125,7 +127,7 @@ One review step is exempt from step 3: `session-retro` has no key here, so if it
 
 ## Implementation
 
-Spawn the Implementation agent with the Agent tool: `subagent_type: "general-purpose"` (not `fork` — it should not inherit your context). Note the agent ID from the spawn result; you continue the agent with SendMessage to that ID. This agent persists for the whole task; always continue it rather than spawning a new one, since its accumulated understanding of *why* things were done is the reason it exists.
+Spawn the Implementation agent with the Agent tool: `subagent_type: "general-purpose"` (not `fork` — it should not inherit your context). Note the agent ID from the spawn result, keep it in `implAgent` in `session.json`, and continue the agent with SendMessage to that ID. This agent persists for the whole task; always continue it rather than spawning a new one, since its accumulated understanding of *why* things were done is the reason it exists. The one exception is `--rotate-impl`, which moves that understanding to a fresh agent on purpose.
 
 Tell the user once, right after spawning: each time the Impl agent ends a turn they'll see a "finished" notice. That's normal — it resumes with full context when you send it the next message. In the same message, give the report path and the `scp` line (see **Session record**).
 
@@ -163,6 +165,39 @@ Its spawn prompt should contain the unit of work plus this brief (adapt as neede
 >   - Open questions: <list, or "none">
 
 When the Impl agent returns with questions, check their wording against **Asking the user**, then surface them to the user verbatim and relay the user's answers back verbatim (in unsupervised mode, answer them yourself unless they need escalating, and tell the Impl agent the answer came from you). Repeat until the initial implementation is done with green tests, then begin reviews.
+
+### Rotating the Impl agent
+
+Only with `--rotate-impl`.
+
+The Impl agent's context grows every round, and a full one gets compacted at a moment nobody chose. Replace it on purpose instead, between rounds, where little is in flight.
+
+**Setup:** create the session directory before spawning the Impl agent (see **Session record**), and add this bullet to its brief:
+
+> - **Keep `<session dir>/decisions.md` current.** A fresh agent may take over from you between review rounds, and this file is how it learns why the code is the way it is. Record what the code and the issue don't show and a successor could get wrong: a design choice and why, an alternative you rejected, an invariant the code relies on, a gotcha that cost you time. Leave out what changed and anything the code already says. Update it before ending any turn that made or changed such a decision. Replace an entry that no longer holds rather than adding a second one. It stays in the session directory; never commit it. One entry each, in this shape, leaving out lines that don't apply:
+>
+>   ```md
+>   ## D4: Parse the manifest once, at the boundary
+>   - Why: callers disagreed on defaults
+>   - Rejected: per-caller validation (drifted in 3 places)
+>   - Invariant: nothing past `loadManifest` sees raw input
+>   - Where: `manifest.ts:42`
+>   - From: finding 2.3
+>   ```
+
+**When:** before spawning each code-quality or clarity reviewer, read `subagent_tokens` in the Impl agent's latest "finished" notice. Above 150,000, rotate. If the notice carries no count, rotate after every fourth code-quality round since the last rotation. Never rotate mid-round, while a question or finding is undecided, or when no review round is left to run. This needs no approval: tell the user in one line that you're doing it.
+
+**How:**
+
+1. Ask the outgoing agent to finish `decisions.md`: add whatever a successor would need that is still only in its context, and correct entries that no longer hold. It also confirms that everything is committed, every experiment is restored and nothing it started is still running, then reports its status block.
+2. Spawn a fresh `general-purpose` agent with the unit of work and the same brief, including the `decisions.md` bullet, replacing the worktree bullet with this one:
+
+   > - **You are taking over from an earlier Implementation agent.** Work in `<worktree>` on `<branch>`; don't create a worktree or branch. Before anything else, read `<session dir>/decisions.md`, then the diff for `<review scope>`. From `<session dir>/session.json`, pull only the questions with their answers and each finding's `id`, `short`, `decision`, `reason` and `invariant` (e.g. with `jq`); the verbatim text is long. Treat what was decided as settled: if you disagree with a decision, raise it as an open question and leave the code alone. To tell whether an earlier remediation caused a finding, compare that round's `shaBefore` and `shaAfter`. Change nothing this turn. End it with the status block, and list under open questions anything in the diff whose reason you can't find.
+
+3. Send its questions about the earlier work to the outgoing agent, and the answers back verbatim. Have the new agent add each answer to `decisions.md`, since each one is a gap in it. Questions the outgoing agent can't answer follow the usual path for open questions.
+4. Check that the new agent's commit matches the outgoing agent's. Then set `implAgent` to the new ID, append to `implRotations`, and start the review round.
+
+From then on "the Impl agent" means the new one. The outgoing agent may still be asked why something was done, but never to change code: two agents editing one worktree is what the single owner prevents.
 
 ## Relaying findings
 
@@ -230,6 +265,7 @@ Pass them as **findings**, one entry per finding, each carrying its own specific
 
 Each session gets a directory `~/.agents/task-shepherd/reports/<repo>/<YYYY-MM-DD>-<slug>/`, where `<slug>` is the issue number or a short kebab-case name for the task (append `-2`, `-3` if it exists). It holds:
 
+- `decisions.md` — only with `--rotate-impl`: why the code is the way it is, written by the Impl agent for whoever takes over from it (see **Rotating the Impl agent**). You don't edit it.
 - `session.json` — the source of truth for the ledger. Create it right after spawning the Impl agent, once you have its branch and base.
 - `report.html` — a self-contained view of it. Regenerate it after every write with `python3 <this skill's directory>/render_report.py <session dir>`.
 
