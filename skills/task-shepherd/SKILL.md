@@ -261,6 +261,8 @@ Pass them as **findings**, one entry per finding, each carrying its own specific
 
 **Never describe a function, file, module or area as settled, and never merge several entries into one.** "`parseManifest` was settled in round 3" tells the reviewer to skip a whole function. "Round 3 rejected the claim that `parseManifest` should take a non-empty tuple, because X" tells it exactly one sentence not to write again. The first is how a real defect survives round after round: the reviewer sees it, reads the area as out of bounds, and talks itself out of reporting it. If an entry's `short` cannot be read as a claim about a specific line, rewrite it before passing it on; if you cannot, leave the entry out rather than hand over an area.
 
+Pass the reviewer the Impl agent's last suite result too — the command, the outcome and the sha it ran on — so the round does not re-run the full suite for a baseline. If the code has changed since that run, say so instead of passing it as current.
+
 ## Session record
 
 Each session gets a directory `~/.agents/task-shepherd/reports/<repo>/<YYYY-MM-DD>-<slug>/`, where `<slug>` is the issue number or a short kebab-case name for the task (append `-2`, `-3` if it exists). It holds:
