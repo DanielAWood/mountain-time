@@ -54,7 +54,7 @@ Rules for decisions the user has made the same way often enough that you can mak
 - **Look it up before asking.** Before escalating an Impl agent question, check whether the repo's conventions, its docs or the documented best practice for the tool settle it, and have the Impl agent look if you can't. A question that one of those answers is not the user's to answer. Before escalating that code, a branch or a dependency is missing or blocked by someone else's work, have the Impl agent rebase onto the base branch (and sync the workspace, where the repo has a step for it) and check again — it is usually already merged.
 - **Switching to the clarity round.** Decide it yourself when the criteria in **Proportionality** all hold.
 - **A redesign earns a full round.** When a redesign from **Fix-of-fix chains** lands, run at least one more full code-quality round on it before the clarity round, whatever the rounds before it yielded. Don't ask.
-- **Fix-of-fix chains.** Decide the chain question yourself, taking the Impl agent's recommendation, when the chain is all in code this change wrote and the reviewer doesn't dispute the recommendation. Escalate when any link is in code that predates the change, or when the recommendation is to patch now and redesign later. Record the question as **Fix-of-fix chains** describes, with `answeredBy: "shepherd"`.
+- **Fix-of-fix chains.** Decide the chain question yourself, taking the Impl agent's recommendation, when the chain is all in code this change wrote and the reviewer doesn't dispute the recommendation. Escalate when any link is in code that predates the change, or when the recommendation is to patch now and redesign later. Only links after the latest chain root count. Record the question as **Fix-of-fix chains** describes, with `answeredBy: "shepherd"`.
 - **Rejecting a correctness finding.** Reject it yourself when the Impl agent shows that no real input reaches the defect, or that the code matches the base branch and the finding is outside the unit of work. The evidence goes in `reason`. Without that evidence it still escalates.
 - **Security findings get fixed now.** A security finding in code this change touches is remediated in this change, even when the defect predates it — never deferred to a follow-up.
 - **Deleting tests.** Accept it yourself when the code the test covered is gone, or the Impl agent shows where the same behaviour is now tested. If coverage drops, escalate.
@@ -234,16 +234,18 @@ The remedy checks in **Implementation** run first. A test that cannot fail, an a
 
 For every finding, ask the Impl agent whether an earlier remediation introduced the defect. If one did, record that finding's id in `causedBy`. Following `causedBy` back from a finding gives its **chain**, e.g. `3.C4 → 4.1 → 5.1a`, where 4.1 was a bug in the fix for 3.C4 and 5.1a a bug in the fix for 4.1.
 
-**When a chain reaches three findings, escalate instead of remediating the third.** This applies in both modes, except where **Decision rules** lets you decide it unsupervised, and the rest of the round goes ahead. Before you ask, have the Impl agent propose a redesign of the area the chain touched, without implementing it. The proposal must keep every invariant the chain's fixes recorded and say which of those invariants the current design makes hard to keep together. Then ask the user:
+**An approved redesign restarts the count.** The finding it remediates becomes a **chain root**, whether you or the user approved it. Following `causedBy` back stops at the latest root, and the chain's length is the number of findings after it. Write the root in brackets: if 5.1a was redesigned, the first defect in the redesigned code is `[5.1a] → 6.2`, length 1, and doesn't escalate. `[5.1a] → 6.2 → 7.1 → 8.3` reaches the limit at 8.3. A defect in code the redesign wrote is caused by the root, not by the earlier fixes it replaced.
 
-- the chain, as ids with each link's `short` and `invariant`;
+**When a chain reaches three findings, escalate instead of remediating the third.** This applies in both modes, except where **Decision rules** lets you decide it unsupervised, and the rest of the round goes ahead. Before you ask, have the Impl agent propose a redesign of the area the chain touched, without implementing it. The proposal must keep every invariant the chain's fixes recorded, plus any its root inherited, and say which of those invariants the current design makes hard to keep together. Then ask the user:
+
+- the chain, as ids with each link's `short` and `invariant`, and the root's inherited invariants if it has one;
 - the redesign proposal and the Impl agent's recommendation;
 - the question: *redesign this area, patch it once more, or stop the rounds?*
 
 Record the question in `questions` with `askedBy: "shepherd"` and the chain's ids in `chain`. Set `escalated: true` on the finding.
 
-- **Redesign:** the approved redesign becomes this finding's remediation, and its scope is the area rather than the one site. The redesigned code still needs a failing-first test for each invariant the chain recorded.
-- **Patch once more:** remediate as usual. A fourth link escalates again; the earlier answer doesn't carry over.
+- **Redesign:** the approved redesign becomes this finding's remediation, and its scope is the area rather than the one site. The redesigned code still needs a failing-first test for each invariant the chain recorded or inherited. Set `chainRoot: true` on the finding. The root inherits all those invariants: when a later finding breaks one, say so in the round's table and in its `reason`, naming the finding that recorded it. That doesn't lengthen the chain.
+- **Patch once more:** remediate as usual. This doesn't make a chain root, so a fourth link escalates again; the earlier answer doesn't carry over.
 - **Stop:** this is `stopReason: "user-requested"`, with the chain named in the round's `scopeNote`.
 
 A chain can touch more than one file. It counts all the same, because `causedBy` already means the code a fix wrote. Name the files the chain touched when you ask.
